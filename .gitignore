@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+
+# Build output (build.sh) - the installed extension lives in Documents\Bitwig Studio\Extensions
+build/
+*.bwextension
+
+# Render / analysis scratch
+*.raw
+.claude/skills/**/*.wav
+.claude/skills/**/parts.json
+
+# Bitwig project backups (demo/ has its own .gitignore too)
+**/auto-backups/
+
+# Tool caches / local settings
+.deep-think/
+.specs/
+.claude/settings.local.json
