@@ -41,7 +41,7 @@ Claude / MCP client ──stdio──> server.py ──TCP 127.0.0.1:8417──>
 | **Windows 10/11, macOS or Linux** | OS-specific paths and process control live in `platformx.py` | |
 | **Bitwig Studio 6.x** (controller API 24) | the host | Help > About |
 | **JDK 21+** (`javac`, `jar` on PATH) | build the extension (e.g. Eclipse Temurin 21) | `javac -version` |
-| **Python 3.12+** | the MCP server (standard library only) | `python3 --version` |
+| **[uv](https://docs.astral.sh/uv/)** *(recommended)* or **Python 3.12+** | the MCP server; `uvx` installs and runs it with its dependencies, no clone needed | `uvx --version` |
 | `sh` (Git Bash on Windows) | run `build.sh` (Windows: or the PowerShell commands below) | `sh --version` |
 | **ffmpeg** | audio analysis, `bitwig_collect`. Windows uses the copy bundled with Bitwig; macOS/Linux: install it (`brew install ffmpeg` / `apt install ffmpeg`) or set `FFMPEG` | `ffmpeg -version` |
 | `pip install soundcard` *(optional)* | `bitwig_capture` (record live output). Windows: loopback works; Linux: PulseAudio monitor; macOS: needs a virtual device such as BlackHole | |
@@ -52,6 +52,20 @@ Claude / MCP client ──stdio──> server.py ──TCP 127.0.0.1:8417──>
 ---
 
 ## Install
+
+### Quick install (uvx)
+1. Download **`BitwigMCP.bwextension`** from the [latest release](https://github.com/LogicCuteGuy/bitwig-mcp/releases/latest)
+   and put it in your Bitwig Extensions folder (`~/Documents/Bitwig Studio/Extensions/`, Linux `~/Bitwig Studio/Extensions/`).
+2. In Bitwig: **Settings > Controllers > + Add Controller > LogicCuteGuy > Bitwig MCP**.
+3. Register the server - `uvx` fetches and runs it straight from GitHub:
+   ```sh
+   claude mcp add bitwig --scope user -- uvx --from git+https://github.com/LogicCuteGuy/bitwig-mcp bitwig-mcp
+   ```
+   Pin a version with `git+https://github.com/LogicCuteGuy/bitwig-mcp@v1.1.0`; add live capture with
+   `uvx --from "bitwig-mcp[capture] @ git+https://github.com/LogicCuteGuy/bitwig-mcp" bitwig-mcp`.
+4. Restart Claude Code and ask: *"Use bitwig_snapshot and tell me what's in my project."*
+
+The steps below are the same install from source (build the extension yourself, run `server.py` with Python).
 
 ### 1. Get the code
 ```sh
@@ -96,6 +110,8 @@ Copy-Item build\BitwigMCP.bwextension "$env:USERPROFILE\Documents\Bitwig Studio\
 **Claude Code (CLI)** - all projects:
 ```sh
 claude mcp add bitwig --scope user -- python -I "/path/to/bitwig-mcp/server.py"     # Windows: python, macOS/Linux: python3
+# or, from this clone with uv (installs zstandard automatically):
+claude mcp add bitwig --scope user -- uvx --from /path/to/bitwig-mcp bitwig-mcp
 ```
 or only for one project, a `.mcp.json` in that project:
 ```json
@@ -103,8 +119,8 @@ or only for one project, a `.mcp.json` in that project:
   "mcpServers": {
     "bitwig": {
       "type": "stdio",
-      "command": "python",
-      "args": ["-I", "/path/to/bitwig-mcp/server.py"],
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/LogicCuteGuy/bitwig-mcp", "bitwig-mcp"],
       "env": { "BITWIG_LIBRARIES": "<your sample folder>;<your installed-packages folder>" }
     }
   }
@@ -190,7 +206,7 @@ as OGG (2.6 MB) and linked relative to the project. Needs the plugins listed in 
 | Extension not in the vendor list | the `.bwextension` isn't in `Documents/Bitwig Studio/Extensions`, or Bitwig needs a restart once. |
 | Tools missing in Claude | restart Claude Code after `claude mcp add` or after updating `server.py`. |
 | `bitwig_files` finds nothing | set `BITWIG_LIBRARIES` to your sample folders, call `bitwig_files` with `refresh=true`. |
-| Serum 2 preset fails | `pip install zstandard`; the preset must be a Serum 2 `.SerumPreset`. |
+| Serum 2 preset fails | `pip install zstandard` (installed automatically with `uvx`); the preset must be a Serum 2 `.SerumPreset`. |
 | Audio analysis fails | Windows uses Bitwig's bundled ffmpeg; macOS/Linux: install ffmpeg or set `FFMPEG`. |
 | macOS/Linux: plugin lists, presets or recovery empty | Bitwig's data folder differs on your system: set `BITWIG_DATA_DIR` (and `BITWIG_USER_DIR`). |
 | Something broke after a Bitwig update | internal (obfuscated) names change between versions; see [docs/internals.md](docs/internals.md). The controller-API parts keep working. |
@@ -200,7 +216,7 @@ as OGG (2.6 MB) and linked relative to the project. Needs the plugins listed in 
 
 ## Uninstall
 Remove the controller in Bitwig (Settings > Controllers), delete `BitwigMCP.bwextension` from the Extensions folder,
-`claude mcp remove bitwig`, and optionally the `BITWIG_MCP_DATA` folder.
+`claude mcp remove bitwig` (with uvx: `uv cache clean bitwig-mcp`), and optionally the `BITWIG_MCP_DATA` folder.
 
 ## Other files
 - `platformx.py` - per-OS locations, ffmpeg lookup, detecting/launching Bitwig (Windows, macOS, Linux)

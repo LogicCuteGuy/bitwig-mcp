@@ -1144,6 +1144,15 @@ def collect_samples(dest=None, fmt="ogg", quality=6):
             "still_outside": sorted({f for f in live if isinstance(f, str) and not os.path.abspath(f).startswith(os.path.abspath(dest))})}
 
 
+
+def _version():
+    try:
+        from importlib.metadata import version
+        return version("bitwig-mcp")
+    except Exception:
+        return "1.1.0"
+
+
 def main():
     # Windows defaults to cp1252: sample names with emoji/Thai/Japanese would crash the server.
     sys.stdin.reconfigure(encoding="utf-8")
@@ -1159,7 +1168,7 @@ def main():
             if method == "initialize":
                 result = {"protocolVersion": msg["params"].get("protocolVersion", "2025-06-18"),
                           "capabilities": {"tools": {}},
-                          "serverInfo": {"name": "bitwig", "version": "1.0.0"}}
+                          "serverInfo": {"name": "bitwig", "version": _version()}}
             elif method == "tools/list":
                 result = {"tools": TOOLS}
             elif method == "tools/call":

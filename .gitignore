@@ -18,3 +18,7 @@ build/
 .deep-think/
 .specs/
 .claude/settings.local.json
+
+# Python packaging
+*.egg-info/
+dist/
