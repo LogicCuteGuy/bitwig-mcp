@@ -162,7 +162,8 @@ TOOLS = [
                     "'cymatics snare'); words with * or ? glob the file name ('*124*'). ext filters by type (['wav'], ['mid'], "
                     "['bwpreset']). The first call builds a cached index (~20 s); pass refresh=true after adding samples.\n"
                     "Load a result with bitwig_eval:\n"
-                    "  audio/MIDI clip into a launcher slot: track(\"Drums\").clipLauncherSlotBank()[0].replaceInsertionPoint().insertFile(\"<path>\")\n"
+                    "  MIDI file: use bitwig_import_midi (insertFile on a .mid opens a tempo dialog Bitwig waits on)\n"
+                    "  audio clip into a launcher slot: track(\"Drums\").clipLauncherSlotBank()[0].replaceInsertionPoint().insertFile(\"<path>\")\n"
                     "  sample (becomes a Sampler) or preset onto a track: track(\"X\").endOfDeviceChainInsertionPoint().insertFile(\"<path>\")\n"
                     "  sample onto a drum pad: select the Drum Machine as cursorDevice, then drumPads[36].insertionPoint().insertFile(\"<path>\")",
      "inputSchema": {"type": "object", "properties": {
@@ -184,7 +185,7 @@ TOOLS = [
          "track": {"type": "string"}, "file": {"type": "string"},
          "start": {"type": "number"}, "length": {"type": "number"}}, "required": ["track", "file", "start", "length"]}},
     {"name": "bitwig_place_clip",
-     "description": "Put a launcher clip onto the arranger timeline: track (name), slot (launcher slot index), start and length in beats (bar 5 in 4/4 = beat 16). Exact independent copy (notes incl. expressions, audio incl. stretch, clip settings), looped over length; instant, undoable, no recording. Make the clip first with createEmptyClip + clip.setStep, or insertFile a .mid into the slot.",
+     "description": "Put a launcher clip onto the arranger timeline: track (name), slot (launcher slot index), start and length in beats (bar 5 in 4/4 = beat 16). Exact independent copy (notes incl. expressions, audio incl. stretch, clip settings), looped over length; instant, undoable, no recording. Make the clip first with createEmptyClip + clip.setStep, or bitwig_import_midi(slot=...).",
      "inputSchema": {"type": "object", "properties": {
          "track": {"type": "string"}, "slot": {"type": "integer", "default": 0},
          "start": {"type": "number"}, "length": {"type": "number"}}, "required": ["track", "start", "length"]}},
@@ -239,6 +240,11 @@ TOOLS = [
      "description": "Collect every sample the active project uses (audio clips + Sampler devices) into dest folder (default: '<project folder>/samples'), converting to ogg/flac/wav (ogg = small, for demos) and re-pointing the project's file references to the copies. Then save and reopen the project so the engine loads the new files.",
      "inputSchema": {"type": "object", "properties": {"dest": {"type": "string"}, "format": {"type": "string", "default": "ogg"},
          "quality": {"type": "number", "default": 6}}}},
+    {"name": "bitwig_import_midi",
+     "description": "Import a MIDI file as a clip without Bitwig's import dialog (insertFile on a .mid pops up 'Import Tempo Automation' and blocks): track (instrument track name), file (path or library search), start (beats, arranger) or slot (launcher slot index). All notes of all MIDI tracks/channels go into one clip, length rounded up to whole bars. tempo=true also sets the project tempo from the file.",
+     "inputSchema": {"type": "object", "properties": {"track": {"type": "string"}, "file": {"type": "string"},
+         "start": {"type": "number", "default": 0}, "slot": {"type": "integer"}, "tempo": {"type": "boolean", "default": False}},
+         "required": ["track", "file"]}},
     {"name": "bitwig_read_project",
      "description": "Read a project file without opening it: .dawproject gives the full structure (tracks, devices, clips, notes, automation); .bwproject gives referenced files, plugins and every text field (track/device names, parameter ids).",
      "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
@@ -459,6 +465,8 @@ def call_tool(name, a):
         return group(a.get("tracks"), a.get("name"), a.get("ungroup"), a.get("into"))
     if name == "bitwig_collect":
         return collect_samples(a.get("dest"), a.get("format", "ogg"), a.get("quality", 6))
+    if name == "bitwig_import_midi":
+        return import_midi(a["track"], a["file"], float(a.get("start", 0)), a.get("slot"), a.get("tempo", False))
     if name == "bitwig_place_clip":
         return place_clip(a["track"], int(a.get("slot", 0)), float(a["start"]), float(a["length"]))
     raise ValueError(f"unknown tool {name}")
@@ -548,6 +556,50 @@ def place_clip(track, slot, start, length):
     return {"placed": {"track": track, "slot": slot, "start_beat": start, "length_beats": length},
             "events": len(evs), "settings_copied": sum(c.get("copied", 0) for c in r if isinstance(c, dict)),
             **({"not_copied": skipped} if skipped else {}), "took_s": round(time.time() - t0, 2)}
+
+
+def import_midi(track, file, start=0.0, slot=None, tempo=False):
+    """Write a .mid file's notes into a new clip through the model (no import dialog)."""
+    import math, midifile
+    if not os.path.isfile(file):
+        hits = find_files(file, ["mid", "midi"], 1)
+        if not hits:
+            raise ValueError(f"no file or library match for {file!r}")
+        file = hits[0]
+    _, notes, meta = midifile.read(file)
+    if not notes:
+        raise ValueError(f"no notes in {file}")
+    length = max(4, 4 * math.ceil(max(st + d for _, _, _, st, d, _ in notes) / 4))
+    T = f"track({json.dumps(track)})"
+    E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
+    LANE = f"{T}.:main_note_clip_lane"
+    if slot is None:
+        r = E(f"{T}.:insert_instrument_clip_on_arranger_command({float(start)}, {float(length)})")[0]
+        if isinstance(r, dict) and "error" in r:
+            raise RuntimeError(r["error"])
+        TL = f"{LANE}.:arrangement_timeline.:events"
+        times = E(*[f"{TL}[{i}].:time" for i in range(E(TL + ".size()")[0])])
+        clip = f"{TL}[{max(i for i, x in enumerate(times) if abs(x - start) < 1e-6)}]"
+    else:
+        E(f"{T}.clipLauncherSlotBank()[{int(slot)}].createEmptyClip({int(length)})")
+        clip = f"{LANE}.:launcher_slots.:slots[{int(slot)}].:clip"
+        t0 = time.time()
+        while E(clip)[0] is None:
+            if time.time() - t0 > 10:
+                raise TimeoutError("launcher clip was not created")
+            time.sleep(0.2)
+    cols = [[d for *_, d, _ in notes], [round(v / 127, 4) for *_, v in notes], [st for _, _, _, st, _, _ in notes],
+            [ch for _, ch, *_ in notes], [k for _, _, k, *_ in notes]]   # durations, velocities, starts, channels, keys
+    r = E(f"{clip}.:insert_note_pattern_with_additional_params({', '.join(json.dumps(c) for c in cols)}, null)",
+          f"{clip}.:content_timeline_reference.:timeline.:name({json.dumps(os.path.splitext(os.path.basename(file))[0])})")
+    errs = [x["error"] for x in r if isinstance(x, dict) and "error" in x]
+    if errs:
+        raise RuntimeError(errs[0])
+    bpm = next((round(60e6 / int.from_bytes(d, "big"), 3) for _, _, typ, d in meta if typ == 0x51 and len(d) == 3), None)
+    if tempo and bpm:
+        E(f"transport.tempo().value().setRaw({bpm})")
+    return {"track": track, "file": file, "notes": len(notes), "length_beats": length,
+            "where": {"slot": slot} if slot is not None else {"start": start}, "file_tempo": bpm, "tempo_applied": bool(tempo and bpm)}
 
 
 def place_audio(track, file, start, length):
@@ -1150,7 +1202,7 @@ def _version():
         from importlib.metadata import version
         return version("bitwig-mcp")
     except Exception:
-        return "1.1.0"
+        return "1.2.0"
 
 
 def main():

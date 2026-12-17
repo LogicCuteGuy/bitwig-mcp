@@ -7,6 +7,8 @@ re-derive them with `javap` against `bin/bitwig.jar` after an update. Stable mod
 - Start render jobs from the internal test harness (`Zv` + `TQb.Iz2()`) - crashed the GUI thread, unsaved project lost.
 - `modulator_grid.:add_empty_device()` - "Undo Add auxiliary device" change left open, GUI thread crash.
 - Set `clip_reference.:timeline(otherTimeline)` - moves and disposes the source content.
+- `insertFile` on a `.mid` (slot or device chain) opens the modal "Import Tempo Automation" dialog and blocks;
+  use `bitwig_import_midi` (parses the file, writes notes through the model).
 - Post keyboard input to Bitwig's window - lands as single-key shortcuts (Commander doesn't open).
 - `select_projectN` actions don't switch projects (use `app.nextProject()`); `action("Close")` closes the active project
   without asking.

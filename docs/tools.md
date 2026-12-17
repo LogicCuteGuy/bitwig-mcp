@@ -70,7 +70,8 @@ Overview of the open project: project name, transport, all tracks with mixer sta
 
 Search the sample/preset library: Bitwig install, the Bitwig user folder, installed Bitwig packs and the the user's sample folders (BITWIG_LIBRARIES). Every word must appear in the path ('kick 909', 'cymatics snare'); words with * or ? glob the file name ('*124*'). ext filters by type (['wav'], ['mid'], ['bwpreset']). The first call builds a cached index (~20 s); pass refresh=true after adding samples.
 Load a result with bitwig_eval:
-  audio/MIDI clip into a launcher slot: track("Drums").clipLauncherSlotBank()[0].replaceInsertionPoint().insertFile("<path>")
+  MIDI file: use bitwig_import_midi (insertFile on a .mid opens a tempo dialog Bitwig waits on)
+  audio clip into a launcher slot: track("Drums").clipLauncherSlotBank()[0].replaceInsertionPoint().insertFile("<path>")
   sample (becomes a Sampler) or preset onto a track: track("X").endOfDeviceChainInsertionPoint().insertFile("<path>")
   sample onto a drum pad: select the Drum Machine as cursorDevice, then drumPads[36].insertionPoint().insertFile("<path>")
 
@@ -113,7 +114,7 @@ Put an audio file straight onto an audio track's arranger timeline (instant, und
 
 ## `bitwig_place_clip`
 
-Put a launcher clip onto the arranger timeline: track (name), slot (launcher slot index), start and length in beats (bar 5 in 4/4 = beat 16). Exact independent copy (notes incl. expressions, audio incl. stretch, clip settings), looped over length; instant, undoable, no recording. Make the clip first with createEmptyClip + clip.setStep, or insertFile a .mid into the slot.
+Put a launcher clip onto the arranger timeline: track (name), slot (launcher slot index), start and length in beats (bar 5 in 4/4 = beat 16). Exact independent copy (notes incl. expressions, audio incl. stretch, clip settings), looped over length; instant, undoable, no recording. Make the clip first with createEmptyClip + clip.setStep, or bitwig_import_midi(slot=...).
 
 | parameter | type | default | notes |
 |---|---|---|---|
@@ -237,6 +238,18 @@ Collect every sample the active project uses (audio clips + Sampler devices) int
 | `dest` | string |  |  |
 | `format` | string | "ogg" |  |
 | `quality` | number | 6 |  |
+
+## `bitwig_import_midi`
+
+Import a MIDI file as a clip without Bitwig's import dialog (insertFile on a .mid pops up 'Import Tempo Automation' and blocks): track (instrument track name), file (path or library search), start (beats, arranger) or slot (launcher slot index). All notes of all MIDI tracks/channels go into one clip, length rounded up to whole bars. tempo=true also sets the project tempo from the file.
+
+| parameter | type | default | notes |
+|---|---|---|---|
+| `track` *(required)* | string |  |  |
+| `file` *(required)* | string |  |  |
+| `start` | number | 0 |  |
+| `slot` | integer |  |  |
+| `tempo` | boolean | false |  |
 
 ## `bitwig_read_project`
 

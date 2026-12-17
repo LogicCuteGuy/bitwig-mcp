@@ -6,7 +6,7 @@ description: Make, arrange and mix a complete song of ANY genre in Bitwig with t
 # Make a song in Bitwig (any genre)
 
 Helpers: `scripts/song.py` (E/T, `midi_clip`, `write_sections` = one named clip per section, `audio_clip` with reverses,
-`sampler`, `new_track`, `render`, `read_wav`, `pitch`), `scripts/midifile.py` (stdlib .mid reader).
+`sampler`, `new_track`, `render`, `read_wav`, `pitch`), `midifile.py` in the repo root (stdlib .mid reader, also used by `bitwig_import_midi`).
 Genre references: `genres/*.md`. Worked example: `examples/future-bounce/` (full 104-bar song).
 Related skills: bitwig-mix-workflow, reference-track-analysis, bitwig-plugin-control, bitwig-automation-groove, bitwig-render-offline, logiccuteguy-sidechain-style,
 bitwig-projects-recovery, orchestral-mix-bitwig.
@@ -38,6 +38,7 @@ bitwig-projects-recovery, orchestral-mix-bitwig.
     bass pitch per chord, master true peak <= -1 dBTP. Fix what the numbers say, re-render.
 
 ## Rules that came from mistakes
+- Import MIDI files with `bitwig_import_midi` - `insertFile` on a .mid opens Bitwig's modal "Import Tempo Automation" dialog, which the MCP can't answer.
 - Write every part to the drop's bass grid (lead re-timed, chords on every bass hit, perc interlocking) - see genres/future-bounce.md.
 - "rev lead" can mean REVERB lead, not reverse: ask/confirm ambiguous effect names before building tracks.
 - Before blaming routing for a silent group, look for devices/automation on the group itself.

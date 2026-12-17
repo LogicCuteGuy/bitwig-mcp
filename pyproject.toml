@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bitwig-mcp"
-version = "1.1.0"
+version = "1.2.0"
 description = "MCP server for full control and analysis of Bitwig Studio 6 (needs the BitwigMCP controller extension)"
 readme = "README.md"
 license = "MIT"
@@ -34,4 +34,4 @@ Releases = "https://github.com/LogicCuteGuy/bitwig-mcp/releases"
 bitwig-mcp = "server:main"
 
 [tool.setuptools]
-py-modules = ["server", "plugins", "platformx", "cbor_codec", "wigcompat"]
+py-modules = ["server", "plugins", "platformx", "cbor_codec", "wigcompat", "midifile"]

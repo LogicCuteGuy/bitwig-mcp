@@ -172,6 +172,7 @@ Caches in `BITWIG_MCP_DATA`: `file-index.json` (library index), `presets/` (conv
 | `bitwig_describe` · `bitwig_actions` · `bitwig_snapshot` | discover the API, list/run every menu action, project overview |
 | `bitwig_files` | search your sample / preset libraries (cached index) |
 | `bitwig_place_audio` · `bitwig_place_clip` | put audio files / launcher clips on the arranger instantly |
+| `bitwig_import_midi` | import a `.mid` file as a clip (arranger or launcher slot) without Bitwig's tempo dialog |
 | `bitwig_render` | offline render of any range: mix or many stems in one pass, groups, pre-fader taps |
 | `bitwig_analyze_audio` · `bitwig_capture` | LUFS, LRA, true peak, spectrum, stereo; record live output |
 | `bitwig_load_preset` | Serum 2 `.SerumPreset` (converted to plugin state), `.vstpreset`, `.bwpreset` |
