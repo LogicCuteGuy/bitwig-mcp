@@ -54,6 +54,14 @@ List the interfaces and every method (with argument types) of the object an expr
 |---|---|---|---|
 | `expr` *(required)* | string |  |  |
 
+## `bitwig_plugin_health`
+
+Find crashed / failed plugins on every track (Bitwig's 'Plug-ins crashed' banner: one host crash takes all plugins down) and, with reload=true, reload them (= 'Reload crashed plugins') and wait until they are back. Run it after any 'Plugin host died' error.
+
+| parameter | type | default | notes |
+|---|---|---|---|
+| `reload` | boolean |  |  |
+
 ## `bitwig_actions`
 
 List Bitwig's application actions (every menu command and shortcut) as id/name/category, filtered by a case-insensitive substring. Run one with bitwig_eval 'action("<id>").invoke()'.
@@ -135,6 +143,16 @@ Offline-render the arrangement to WAV in the background (no dialog, no playback,
 | `out` | string |  |  |
 | `prefader` | boolean | false | tap before the fader (tracks routed by PRE sends have -inf faders) |
 
+## `bitwig_plugin_state`
+
+Read or write ANY plugin's complete state - what host parameters can't reach (Ozone's module chain, Auto-Tune's scale, presets inside the plugin). Without file: decodes it to an editable text file (JUCE -> XML, iZotope -> JSON) and returns its path. Edit it, call again with file=<path>: the device is replaced in place with the new state - no plugin window, nothing the user sees. Verify by render.
+
+| parameter | type | default | notes |
+|---|---|---|---|
+| `track` *(required)* | string |  |  |
+| `device` | integer/string | 0 |  |
+| `file` | string |  |  |
+
 ## `bitwig_load_preset`
 
 Load a plugin/device preset onto a track: Serum 2 .SerumPreset (converted to plugin state, works in the background), .vstpreset (any VST3: Serum 2, Kontakt, Diva...), .bwpreset (Bitwig devices). preset = a path or a search (Serum 2 preset library first, then sample libraries), e.g. 'naughty bounce' or 'pluck'. replace=true (default) replaces the track's first device (the instrument); false appends.
@@ -152,7 +170,7 @@ Read or set ANY parameter of a device on a track ('Master' ok), by name: plugins
 | parameter | type | default | notes |
 |---|---|---|---|
 | `track` *(required)* | string |  |  |
-| `device` | integer | 0 |  |
+| `device` | integer/string |  | chain index, or a path into a nested slot: "0/Carrier/1" = device 1 in slot Carrier of device 0 |
 | `filter` | string |  |  |
 | `set` | object |  |  |
 
@@ -164,6 +182,7 @@ Insert a device onto a track ('Master' ok) by name. Order: Bitwig STOCK devices 
 |---|---|---|---|
 | `track` | string |  |  |
 | `plugin` *(required)* | string |  |  |
+| `slot` | string |  | insert into a nested slot instead: "0/Carrier" (device index / slot name, e.g. Vocoder Carrier/Modulator) |
 | `index` | integer |  | 0 = start of chain; default end |
 | `list` | boolean | false |  |
 | `format` | string |  | stock/clap/vst3/vst2 (default: best by the order above) |
@@ -250,6 +269,60 @@ Import a MIDI file as a clip without Bitwig's import dialog (insertFile on a .mi
 | `start` | number | 0 |  |
 | `slot` | integer |  |  |
 | `tempo` | boolean | false |  |
+
+## `bitwig_grid`
+
+Bitwig Grid (Poly Grid / FX Grid / Note Grid) on a track: action=list (modules with position, knobs, inputs with their cable source, outputs) | connect (src 'Module:Output port' -> dst 'Module:Input port'; modules by name or #index) | set (module, param, value raw). New modules can't be created through the model (Bitwig needs its UI for that): start from a Grid preset (bitwig_load_preset) and rewire/tune it.
+
+| parameter | type | default | notes |
+|---|---|---|---|
+| `track` *(required)* | string |  |  |
+| `device` | integer | 0 |  |
+| `action` | string | "list" |  |
+| `src` | string |  |  |
+| `dst` | string |  |  |
+| `module` | string |  |  |
+| `param` | string |  |  |
+| `value` | number |  |  |
+
+## `bitwig_sampler`
+
+Stock Sampler as a sampler / granular synth: load a sample file (adds a Sampler at the end of the chain if the track has none, or replaces the sample of the Sampler at `device`), set the playback engine mode=REPITCH|CYCLES|TEXTURES|FRAGMENTS (granular)|SPECTRAL, and set any Sampler parameter by name or id (e.g. {"Grain Size in Time": -0.5, "Playhead Motion": 0.1, "SAMPLE_START": 30}). Returns mode and the parameters it set.
+
+| parameter | type | default | notes |
+|---|---|---|---|
+| `track` *(required)* | string |  |  |
+| `file` | string |  |  |
+| `device` | integer |  |  |
+| `mode` | string |  |  |
+| `params` | object |  |  |
+
+## `bitwig_delete_device`
+
+Delete the device at index `device` (0-based, as bitwig_plugin_params / insert_plugin report it) from a track's chain.
+
+| parameter | type | default | notes |
+|---|---|---|---|
+| `track` *(required)* | string |  |  |
+| `device` *(required)* | integer/string |  | chain index, or a path into a nested slot: "0/Carrier/1" = device 1 in slot Carrier of device 0 |
+
+## `bitwig_delete_track`
+
+Delete tracks by exact name, one at a time: each delete waits until the track list no longer has that name before the next (deleting several in one burst hits shifted tracks).
+
+| parameter | type | default | notes |
+|---|---|---|---|
+| `tracks` *(required)* | array |  |  |
+
+## `bitwig_note_receiver`
+
+MIDI routing inside a chain: add a stock Note Receiver at the end of `track`'s chain (or use the one at `device`) and set its source to `source` track's note output. Downstream devices (e.g. Chroma, vocoders, Note FX) then get that track's notes instead of the chain's own. With `device` pointing at an Audio Receiver (e.g. "0/Modulator/0") it sets the audio source instead: `source` track's pre-fader audio.
+
+| parameter | type | default | notes |
+|---|---|---|---|
+| `track` *(required)* | string |  |  |
+| `source` *(required)* | string |  |  |
+| `device` | integer/string |  | chain index, or a path into a nested slot: "0/Carrier/1" = device 1 in slot Carrier of device 0 |
 
 ## `bitwig_read_project`
 

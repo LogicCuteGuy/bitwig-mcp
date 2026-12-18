@@ -150,6 +150,9 @@ TOOLS = [
     {"name": "bitwig_describe",
      "description": "List the interfaces and every method (with argument types) of the object an expression returns. Use it to discover the API, e.g. 'transport', 'tracks[0]', 'cursorDevice', 'browser'.",
      "inputSchema": {"type": "object", "properties": {"expr": {"type": "string"}}, "required": ["expr"]}},
+    {"name": "bitwig_plugin_health",
+     "description": "Find crashed / failed plugins on every track (Bitwig's 'Plug-ins crashed' banner: one host crash takes all plugins down) and, with reload=true, reload them (= 'Reload crashed plugins') and wait until they are back. Run it after any 'Plugin host died' error.",
+     "inputSchema": {"type": "object", "properties": {"reload": {"type": "boolean"}}}},
     {"name": "bitwig_actions",
      "description": "List Bitwig's application actions (every menu command and shortcut) as id/name/category, filtered by a case-insensitive substring. Run one with bitwig_eval 'action(\"<id>\").invoke()'.",
      "inputSchema": {"type": "object", "properties": {"filter": {"type": "string", "default": ""}}}},
@@ -196,6 +199,13 @@ TOOLS = [
          "start": {"type": "number"}, "end": {"type": "number"}, "out": {"type": "string"},
          "prefader": {"type": "boolean", "default": False, "description": "tap before the fader (tracks routed by PRE sends have -inf faders)"}},
          "required": ["start", "end"]}},
+    {"name": "bitwig_plugin_state",
+     "description": "Read or write ANY plugin's complete state - what host parameters can't reach (Ozone's module chain, "
+                    "Auto-Tune's scale, presets inside the plugin). Without file: decodes it to an editable text file "
+                    "(JUCE -> XML, iZotope -> JSON) and returns its path. Edit it, call again with file=<path>: the device is "
+                    "replaced in place with the new state - no plugin window, nothing the user sees. Verify by render.",
+     "inputSchema": {"type": "object", "properties": {"track": {"type": "string"},
+         "device": {"type": ["integer", "string"], "default": 0}, "file": {"type": "string"}}, "required": ["track"]}},
     {"name": "bitwig_load_preset",
      "description": "Load a plugin/device preset onto a track: Serum 2 .SerumPreset (converted to plugin state, works in the background), .vstpreset (any VST3: Serum 2, Kontakt, Diva...), .bwpreset (Bitwig devices). preset = a path or a search (Serum 2 preset library first, then sample libraries), e.g. 'naughty bounce' or 'pluck'. replace=true (default) replaces the track's first device (the instrument); false appends.",
      "inputSchema": {"type": "object", "properties": {"track": {"type": "string"}, "preset": {"type": "string"},
@@ -203,10 +213,11 @@ TOOLS = [
     {"name": "bitwig_plugin_params",
      "description": "Read or set ANY parameter of a device on a track ('Master' ok), by name: plugins (all of Serum 2's ~520 params, any VST3/CLAP; set values are normalized 0..1, returns display text) and Bitwig stock devices (set raw values in the parameter's unit, e.g. Saturator Drive in dB, Filter Frequency as pitch; returns value + unit). device = chain index (0 = first), filter = name substring.",
      "inputSchema": {"type": "object", "properties": {"track": {"type": "string"}, "device": {"type": "integer", "default": 0},
-         "filter": {"type": "string", "default": ""}, "set": {"type": "object"}}, "required": ["track"]}},
+         "device": {"type": ["integer", "string"], "description": "chain index, or a path into a nested slot: \"0/Carrier/1\" = device 1 in slot Carrier of device 0"}, "filter": {"type": "string", "default": ""}, "set": {"type": "object"}}, "required": ["track"]}},
     {"name": "bitwig_insert_plugin",
      "description": "Insert a device onto a track ('Master' ok) by name. Order: Bitwig STOCK devices (Saturator, EQ+, Compressor, Reverb, Filter, Tool... 150+), then CLAP, then VST3, then VST2 (64-bit, then 32-bit). AU (macOS) is listed only - Bitwig's API can't insert AUs. format = 'stock'|'clap'|'vst3'|'vst2' forces one. Prefer stock; use plugins when stock can't make the sound. Set parameters with bitwig_plugin_params. list=true returns matches with format and bits.",
      "inputSchema": {"type": "object", "properties": {"track": {"type": "string"}, "plugin": {"type": "string"},
+         "slot": {"type": "string", "description": "insert into a nested slot instead: \"0/Carrier\" (device index / slot name, e.g. Vocoder Carrier/Modulator)"},
          "index": {"type": "integer", "description": "0 = start of chain; default end"}, "list": {"type": "boolean", "default": False},
          "format": {"type": "string", "description": "stock|clap|vst3|vst2 (default: best by the order above)"}},
          "required": ["plugin"]}},
@@ -245,6 +256,24 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"track": {"type": "string"}, "file": {"type": "string"},
          "start": {"type": "number", "default": 0}, "slot": {"type": "integer"}, "tempo": {"type": "boolean", "default": False}},
          "required": ["track", "file"]}},
+    {"name": "bitwig_grid",
+     "description": "Bitwig Grid (Poly Grid / FX Grid / Note Grid) on a track: action=list (modules with position, knobs, inputs with their cable source, outputs) | connect (src 'Module:Output port' -> dst 'Module:Input port'; modules by name or #index) | set (module, param, value raw). New modules can't be created through the model (Bitwig needs its UI for that): start from a Grid preset (bitwig_load_preset) and rewire/tune it.",
+     "inputSchema": {"type": "object", "properties": {"track": {"type": "string"}, "device": {"type": "integer", "default": 0},
+         "action": {"type": "string", "default": "list"}, "src": {"type": "string"}, "dst": {"type": "string"},
+         "module": {"type": "string"}, "param": {"type": "string"}, "value": {"type": "number"}}, "required": ["track"]}},
+    {"name": "bitwig_sampler",
+     "description": "Stock Sampler as a sampler / granular synth: load a sample file (adds a Sampler at the end of the chain if the track has none, or replaces the sample of the Sampler at `device`), set the playback engine mode=REPITCH|CYCLES|TEXTURES|FRAGMENTS (granular)|SPECTRAL, and set any Sampler parameter by name or id (e.g. {\"Grain Size in Time\": -0.5, \"Playhead Motion\": 0.1, \"SAMPLE_START\": 30}). Returns mode and the parameters it set.",
+     "inputSchema": {"type": "object", "properties": {"track": {"type": "string"}, "file": {"type": "string"}, "device": {"type": "integer"},
+         "mode": {"type": "string"}, "params": {"type": "object"}}, "required": ["track"]}},
+    {"name": "bitwig_delete_device",
+     "description": "Delete the device at index `device` (0-based, as bitwig_plugin_params / insert_plugin report it) from a track's chain.",
+     "inputSchema": {"type": "object", "properties": {"track": {"type": "string"}, "device": {"type": ["integer", "string"], "description": "chain index, or a path into a nested slot: \"0/Carrier/1\" = device 1 in slot Carrier of device 0"}}, "required": ["track", "device"]}},
+    {"name": "bitwig_delete_track",
+     "description": "Delete tracks by exact name, one at a time: each delete waits until the track list no longer has that name before the next (deleting several in one burst hits shifted tracks).",
+     "inputSchema": {"type": "object", "properties": {"tracks": {"type": "array", "items": {"type": "string"}}}, "required": ["tracks"]}},
+    {"name": "bitwig_note_receiver",
+     "description": "MIDI routing inside a chain: add a stock Note Receiver at the end of `track`'s chain (or use the one at `device`) and set its source to `source` track's note output. Downstream devices (e.g. Chroma, vocoders, Note FX) then get that track's notes instead of the chain's own. With `device` pointing at an Audio Receiver (e.g. \"0/Modulator/0\") it sets the audio source instead: `source` track's pre-fader audio.",
+     "inputSchema": {"type": "object", "properties": {"track": {"type": "string"}, "source": {"type": "string"}, "device": {"type": ["integer", "string"], "description": "chain index, or a path into a nested slot: \"0/Carrier/1\" = device 1 in slot Carrier of device 0"}}, "required": ["track", "source"]}},
     {"name": "bitwig_read_project",
      "description": "Read a project file without opening it: .dawproject gives the full structure (tracks, devices, clips, notes, automation); .bwproject gives referenced files, plugins and every text field (track/device names, parameter ids).",
      "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
@@ -432,6 +461,8 @@ def call_tool(name, a):
             time.sleep(a.get("wait_ms", 200) / 1000)
             res["read_after"] = bitwig("eval", a["read_after"], a.get("depth", 1))
         return res
+    if name == "bitwig_plugin_health":
+        return plugin_health(a.get("reload", False))
     if name == "bitwig_describe":
         return bitwig("describe", [a["expr"]])[0]
     if name == "bitwig_actions":
@@ -446,13 +477,15 @@ def call_tool(name, a):
         return place_audio(a["track"], a["file"], a["start"], a["length"])
     if name == "bitwig_render":
         return render(a.get("tracks") or ["Master"], float(a["start"]), float(a["end"]), a.get("out"), a.get("prefader", False))
+    if name == "bitwig_plugin_state":
+        return plugin_state(a["track"], a.get("device", 0), a.get("file"))
     if name == "bitwig_load_preset":
         return load_preset(a["track"], a["preset"], a.get("replace", True))
     if name == "bitwig_plugin_params":
-        return plugin_params(a["track"], int(a.get("device", 0)), a.get("filter", ""), a.get("set"))
+        return plugin_params(a["track"], a.get("device", 0), a.get("filter", ""), a.get("set"))
     if name == "bitwig_insert_plugin":
         return insert_plugin(a.get("track"), a["plugin"], a.get("index"), a.get("list", False),
-                             a.get("format") or ("vst3" if a.get("vst3") else None))
+                             a.get("format") or ("vst3" if a.get("vst3") else None), a.get("slot"))
     if name == "bitwig_mix":
         return mix(a["track"], a.get("volume_db", "keep"), a.get("pan"), a.get("mute"), a.get("solo"), a.get("sends"), a.get("output"))
     if name == "bitwig_automation":
@@ -467,6 +500,17 @@ def call_tool(name, a):
         return collect_samples(a.get("dest"), a.get("format", "ogg"), a.get("quality", 6))
     if name == "bitwig_import_midi":
         return import_midi(a["track"], a["file"], float(a.get("start", 0)), a.get("slot"), a.get("tempo", False))
+    if name == "bitwig_grid":
+        return grid(a["track"], int(a.get("device", 0)), a.get("action", "list"), a.get("src"), a.get("dst"),
+                    a.get("module"), a.get("param"), a.get("value"))
+    if name == "bitwig_sampler":
+        return sampler(a["track"], a.get("file"), a.get("device"), a.get("mode"), a.get("params"))
+    if name == "bitwig_delete_device":
+        return delete_device(a["track"], a["device"])
+    if name == "bitwig_delete_track":
+        return delete_tracks(a["tracks"])
+    if name == "bitwig_note_receiver":
+        return note_receiver(a["track"], a["source"], a.get("device"))
     if name == "bitwig_place_clip":
         return place_clip(a["track"], int(a.get("slot", 0)), float(a["start"]), float(a["length"]))
     raise ValueError(f"unknown tool {name}")
@@ -630,7 +674,21 @@ def place_audio(track, file, start, length):
 RENDER_DIR = os.path.join(px.USER_DIR, "MCP Renders")
 
 
+
 def render(tracks, start, end, out=None, prefader=False):
+    """Offline render; retries while Bitwig is still finishing a previous render ("Only one rendering task...")."""
+    for k in range(8):
+        try:
+            return _render_once(tracks, start, end, out, prefader)
+        except RuntimeError as e:
+            if "one rendering task" not in str(e) or k == 7:
+                raise
+            time.sleep(3)
+
+_DOC = "master.@mTarget.@v33.:get_document()"
+
+
+def _render_once(tracks, start, end, out=None, prefader=False):
     """Offline render via Bitwig's own render queue (as its command server does): one request per track
     (post-fader), started together; raw PCM streams into the extension's sink and is wrapped as WAV here."""
     if end <= start:
@@ -650,6 +708,11 @@ def render(tracks, start, end, out=None, prefader=False):
         model = f"{src(t)}.@mTarget.@v33" + (".:master_track" if "track_group" in str(kinds[i]) else "")
         source = f"{model}.:pre_fader_source" if prefader else f"{model}.!AZY()"
         setup += [f"$src{i} = {source}", f"$rx{i} = sink({json.dumps(f + tag)})"]
+    t0 = time.time()                 # a render started while the engine reloads a plugin hangs forever and blocks
+    while bitwig("eval", [_DOC + ".:is_engine_ready", _DOC + ".:is_engine_loading_plugins"], 0) != [True, False]:
+        if time.time() - t0 > 60:    # every later render ("Only one rendering task")
+            raise TimeoutError("audio engine not ready")
+        time.sleep(0.25)
     r = E(*setup)
     errs = [x["error"] for x in r if isinstance(x, dict) and "error" in x]
     if errs:
@@ -703,7 +766,7 @@ def load_preset(track, preset, replace=True):
     load = plugins.serum2_vstpreset(path) if path.lower().endswith(".serumpreset") else path
     T = _track_expr(track)
     E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
-    devs = f"{T}.@mTarget.@v33.:device_chain.:devices"
+    devs = f"{_model(track)}.:device_chain.:devices"
     n0 = E(devs + ".size()")[0]
     point = "startOfDeviceChainInsertionPoint" if replace and n0 else "endOfDeviceChainInsertionPoint"
     E(f"{T}.{point}().insertFile({json.dumps(load)})")
@@ -733,12 +796,12 @@ def load_preset(track, preset, replace=True):
 def plugin_params(track, device=0, filter="", set=None):
     T = _track_expr(track)
     E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
-    d = f"{T}.@mTarget.@v33.:device_chain.:devices[{device}]"
+    d = _dev(track, device)
     name = E(d + ".:device_name")[0]
     P = d + ".:device_contents.:parameters"
     n = E(P + ".size()")[0]
     if not isinstance(n, int):  # Bitwig stock device: parameter atoms in device_contents.child_components
-        C = f"{T}.@mTarget.@v33.:device_chain.:devices[{device}].:device_contents.:child_components"
+        C = f"{d}.:device_contents.:child_components"
         k = E(C + ".size()")[0]
         info = bitwig("eval", [x for i in range(k) for x in (f"{C}[{i}].:name", f"{C}[{i}].:preset_identifier", f"{C}[{i}].:value",
                                                              f"{C}[{i}].:value_type.:unit")], 0)
@@ -783,7 +846,67 @@ def plugin_params(track, device=0, filter="", set=None):
     return out
 
 
-def insert_plugin(track, plugin, index=None, list_only=False, fmt=None):
+def _cursor_to(track, i):
+    """Point the API cursorDevice at top-level device i of a track (no window, no keyboard)."""
+    E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
+    E(f"{_track_expr(track)}.selectInEditor()"); time.sleep(0.4)
+    for _ in range(4):                          # the cursor may sit inside a nested chain: climb to the top
+        if E("cursorDevice.isNested().get()")[0] is not True:
+            break
+        E("cursorDevice.selectParent()"); time.sleep(0.3)
+    E("cursorDevice.selectFirst()"); time.sleep(0.3)
+    for _ in range(i):
+        E("cursorDevice.selectNext()"); time.sleep(0.2)
+    want = E(f"{_model(track)}.:device_chain.:devices[{i}].:device_name")[0]
+    if E("cursorDevice.name().get()")[0] != want:
+        raise RuntimeError(f"cursor device did not reach {want!r}")
+
+
+def plugin_state(track, device=0, file=None):
+    """Any plugin's full state, beyond its host parameters (modules, scales, routings a GUI sets). Without file:
+    saves the project (flushes state), decodes plugin-states/<id>.vstpreset and writes it as editable text -
+    JUCE plugins -> .xml, iZotope -> .json, others -> raw .bin (read-only). With file = that text edited: packs it
+    into the plugin's real state and swaps the device in place (replaceDeviceInsertionPoint, no GUI)."""
+    import plugins, tempfile
+    E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
+    c = f"{_dev(track, device)}.:device_contents"
+    work = os.path.join(tempfile.gettempdir(), "bitwig_mcp_states"); os.makedirs(work, exist_ok=True)
+    tag = re.sub(r"\W+", "_", f"{track}_{device}")
+    tpl = os.path.join(work, tag + "_template.vstpreset")
+    if not file:
+        projects("save")
+        name = E(c + ".:last_saved_plugin_state_file_name")[0]
+        if not isinstance(name, str):
+            raise ValueError("not a plugin with a saved state")
+        import shutil
+        shutil.copy(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Bitwig Studio", "plugin-states", name), tpl)
+        fmt, data = plugins.decode_state(tpl)
+        out = os.path.join(work, f"{tag}.{fmt}")
+        with open(out, "wb") as f:
+            f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
+        return {"device": E(f"{_dev(track, device)}.:device_name")[0], "format": fmt, "file": out, "bytes": len(data),
+                "edit": "change the file, then call again with file=<it>" if fmt != "bin" else "opaque: not editable"}
+    if "/" in str(device):
+        raise ValueError("in-place swap works on top-level devices; nested slots: delete + insert_plugin slot=")
+    if not os.path.isfile(tpl):
+        raise ValueError("read the state first (call without file)")
+    dst = plugins.encode_state(tpl, open(file, encoding="utf-8").read(), os.path.join(work, tag + "_new.vstpreset"))
+    i = int(device); devs = f"{_model(track)}.:device_chain.:devices"; n0 = E(devs + ".size()")[0]
+    _cursor_to(track, i)
+    E(f"cursorDevice.replaceDeviceInsertionPoint().insertFile({json.dumps(dst)})")
+    t0 = time.time()
+    while time.time() - t0 < 30:
+        st = bitwig("eval", [f"{devs}.size()", f"{devs}[{i}].:device_contents.:plugin_device_state"], 0)
+        ready = bitwig("eval", [_DOC + ".:is_engine_ready", _DOC + ".:is_engine_loading_plugins"], 0)
+        if st[0] == n0 and st[1] in ("LOADED", "COULD_NOT_LOAD_PLUGIN") and ready == [True, False] and time.time() - t0 > 1:
+            break                    # old device still says LOADED for a moment: also wait for the engine reload
+        time.sleep(0.3)
+    else:
+        raise TimeoutError("plugin did not reload (state rejected?)")
+    return {"device": E(f"{devs}[{i}].:device_name")[0], "state": st[1], "loaded": dst}
+
+
+def insert_plugin(track, plugin, index=None, list_only=False, fmt=None, slot=None):
     """Insert a device by name. Order (user rule): Bitwig stock device, then CLAP, then VST3 (AU v3 on macOS is listed
     but Bitwig's API can't insert AUs), then VST2 64-bit, then VST2 32-bit. fmt = 'stock'|'clap'|'vst3'|'vst2' forces one."""
     import plugins
@@ -795,7 +918,12 @@ def insert_plugin(track, plugin, index=None, list_only=False, fmt=None):
         return {"stock": st_hits[:50], "plugins": [{k: p[k] for k in ("name", "vendor", "format", "bits")} for p in hits[:50]]}
     T = _track_expr(track)
     E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
-    devs = f"{T}.@mTarget.@v33.:device_chain.:devices"
+    devs = f"{_model(track)}.:device_chain.:devices"
+    if slot:      # nested slot: the API's cursor device walks to the parent device, its cursor slot inserts
+        top, sname = str(slot).split("/", 1)
+        _cursor_to(track, int(top))
+        E(f"cursorDevice.getCursorSlot().selectSlot({json.dumps(sname)})"); time.sleep(0.3)
+        devs, T, index = _dev(track, slot), "cursorDevice.getCursorSlot()", None
     n0 = E(devs + ".size()")[0]
     if index not in (None, 0) and index < n0:
         raise ValueError("index must be 0 (start of chain) or omitted (end)")
@@ -812,7 +940,7 @@ def insert_plugin(track, plugin, index=None, list_only=False, fmt=None):
     if st_hits and fmt in (None, "stock"):
         E(f'{T}.{point}().insertBitwigDevice("{stock[st_hits[0]]}")')
         wait_device()
-        return {"track": track, "device": st_hits[0], "format": "stock", "device_index": idx}
+        return {"track": track, "device": st_hits[0], "format": "stock", "device_index": f"{slot}/{idx}" if slot else idx}
     hits = [p for p in hits if p["format"] != "au"]
     if not hits:
         raise ValueError(f"no stock device or CLAP/VST3/VST2 plugin named {plugin!r}")
@@ -834,11 +962,26 @@ def insert_plugin(track, plugin, index=None, list_only=False, fmt=None):
         time.sleep(0.25)
     if st[0] == "COULD_NOT_LOAD_PLUGIN":
         raise RuntimeError(st[1] or st[0])
-    return {"track": track, "plugin": p["name"], "vendor": p["vendor"], "format": p["format"], "bits": p["bits"], "device_index": idx}
+    return {"track": track, "plugin": p["name"], "vendor": p["vendor"], "format": p["format"], "bits": p["bits"], "device_index": f"{slot}/{idx}" if slot else idx}
 
 
 def _db_raw(db):  # Bitwig volume/send raw value is cubic in gain: raw = 10^(dB/60); +6 dB max
     return 0.0 if db is None else 10 ** (min(float(db), 6.0) / 60)
+
+
+def _dev(track, device):
+    """Model path of a device: int index in the track chain, or "i/Slot/j/..." into nested slots (Vocoder Carrier...)."""
+    parts = str(device).split("/")
+    d = f"{_model(track)}.:device_chain.:devices[{int(parts[0])}]"
+    for slot, j in zip(parts[1::2], parts[2::2] + [None] * len(parts)):
+        C = d + ".:device_contents.:child_components"
+        n = bitwig("eval", [C + ".size()"], 0)[0]
+        names = bitwig("eval", [f"{C}[{i}].:nested_device_chain.:displayed_title" for i in range(n)], 0)
+        k = next((i for i, x in enumerate(names) if str(x).lower() == slot.lower()), None)
+        if k is None:
+            raise ValueError(f"no slot {slot!r}: {[x for x in names if isinstance(x, str)]}")
+        d = f"{C}[{k}].:nested_device_chain.:device_chain.:devices" + (f"[{int(j)}]" if j is not None else "")
+    return d
 
 
 def _model(track):
@@ -900,12 +1043,12 @@ def mix(track, volume_db="keep", pan=None, mute=None, solo=None, sends=None, out
 
 
 def _param_atom(track, device, param):
-    """Model path of a parameter: 'volume' / 'pan' / 'send:<bus>' (track or group mixer), else a device parameter by
-    name or id (plugin params, then native device atoms)."""
+    """Model path of a parameter: 'volume' / 'pan' / 'send:<bus>' with device=None (track or group mixer), else a
+    device parameter by name or id (plugin params, then native device atoms) - e.g. a Tool's own 'Volume'."""
     T = _track_expr(track)
     E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
     q0 = param.lower()
-    if q0 in ("volume", "pan") or q0.startswith("send:"):
+    if device is None and (q0 in ("volume", "pan") or q0.startswith("send:")):   # mixer only without a device
         mixer = _model(track) + ".:mixer"
         if q0 in ("volume", "pan"):
             return f"{mixer}.:{q0}"
@@ -916,7 +1059,7 @@ def _param_atom(track, device, param):
             if str(nm).lower() == bus.lower():
                 return f"{mixer}.:sends[{i}].:send_amount"
         raise ValueError(f"{track} has no send to {bus!r}: {names}")
-    d = f"{T}.@mTarget.@v33.:device_chain.:devices[{device}].:device_contents"
+    d = f"{_dev(track, device)}.:device_contents"
     q = param.lower()
     n = bitwig("eval", [d + ".:parameters.size()"], 0)[0]
     if isinstance(n, int):
@@ -937,17 +1080,50 @@ def automation(track, device, param, points, curve=0.0, step=False, clear=False)
     E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
     atom = _param_atom(track, device, param)
     ref = json.dumps({"$": atom})
+    M = _model(track)
+    lanes = f"{M}.:automation_lanes.:lanes"
     if clear:
         E(atom + ".:delete_all_automation_lanes()")
+        # that call doesn't reach mixer (volume/pan/send) lanes: delete their events on the lane itself
+        n = E(lanes + ".size()")[0]
+        for i in range(n if isinstance(n, int) else 0):
+            if E(f"{lanes}[{i}].:value_atom.!equals({ref})")[0] is True:
+                E("tx(" + json.dumps([f"{lanes}[{i}].:arrangement_timeline.:outside_timeline.:delete_all_events()"]) + ")")
+        if not points:
+            time.sleep(0.3)
+            return {"track": track, "param": E(atom + ".:name")[0], "cleared": True,
+                    "has_automation": E(atom + ".:has_arranger_automation")[0]}
+    if "plugin" in str(E(atom + ".!M_().!toString()")[0]):
+        # plugin parameter: the model's insert command only takes stock atoms -> write events on the lane itself.
+        # values are normalized 0..1
+        find = lambda: next((i for i in range(E(lanes + ".size()")[0]) if E(f"{lanes}[{i}].:value_atom.!equals({ref})")[0] is True), None)
+        if find() is None:
+            E("tx(" + json.dumps([atom + ".:add_automation_lane()"]) + ")")
+            for _ in range(30):
+                if find() is not None:
+                    break
+                time.sleep(0.1)
+        TL = f"{lanes}[{find()}].:arrangement_timeline.:outside_timeline"
+        E("tx(" + json.dumps([f"{TL}.:delete_all_events()"] + [f"{TL}.:insert_event_at_time({float(p[0])}, null)" for p in points]) + ")")
+        time.sleep(0.3)
+        ev = TL + ".:events"
+        times = [round(float(t), 4) for t in E(*[f"{ev}[{k}].:time" for k in range(E(ev + ".size()")[0])])]
+        val = {round(float(p[0]), 4): (float(p[1]), p[2] if len(p) > 2 else curve) for p in points}
+        ex = []
+        for k, t in enumerate(times):
+            v, c = val[t]
+            ex += [f"{ev}[{k}].:value({v})"] + ([f'{ev}[{k}].:interpolation_mode("HOLD")'] if step else
+                                              [f"{ev}[{k}].:curvature({max(-0.999, min(0.999, float(c or 0)))})"])
+        E("tx(" + json.dumps(ex) + ")")
+        return {"track": track, "param": E(atom + ".:name")[0], "points": len(points), "shaped": len(times),
+                "mode": "step" if step else "curve", "has_automation": E(atom + ".:has_arranger_automation")[0]}
     # values are in the parameter's display unit; "NONE" means the engine domain (Hz for cutoff, linear gain for dB params)
     unit = "DECIBEL" if E(atom + ".:value_type.:unit")[0] == "DECIBEL" else "NONE"
-    M = _model(track)
     r = E(*[f'{M}.:insert_decimal_automation_point_command({ref}, {float(p[0])}, {float(p[1])}, "{unit}")' for p in points])
     errs = [x["error"] for x in r if isinstance(x, dict) and "error" in x]
     if errs:
         raise RuntimeError(errs[0])
     # shape: Bitwig inserts HOLD (step) points; set LINEAR + curvature (-1..1, 0 = straight) unless step
-    lanes = f"{M}.:automation_lanes.:lanes"
     lane = None
     for i in range(E(lanes + ".size()")[0]):
         if E(f"{lanes}[{i}].:value_atom.!equals({ref})")[0] is True:
@@ -1052,7 +1228,10 @@ def projects(action, path=None, name=None, discard=False):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         E(D + f".:save_as_command({json.dumps(dest)})")
         t0 = time.time()
-        while E(D + ".:is_modified")[0] and time.time() - t0 < 30:
+        while time.time() - t0 < 60:
+            at = (E(D + ".:location")[0] or "").replace("\\", "/").lower()
+            if not E(D + ".:is_modified")[0] and (not path or os.path.basename(dest).lower()[:-10] in at):
+                break
             time.sleep(0.5)
         loc = E(D + ".:location")[0]
         real = loc if loc.endswith(".bwproject") else loc + ".bwproject"
@@ -1163,17 +1342,23 @@ def collect_samples(dest=None, fmt="ogg", quality=6):
     loc = E("master.@mTarget.@v33.:get_document().:location")[0]
     dest = dest or os.path.join(os.path.dirname(loc), "samples")
     os.makedirs(dest, exist_ok=True)
-    codec = {"ogg": ["-c:a", "libvorbis", "-q:a", str(quality)], "flac": ["-c:a", "flac"], "wav": ["-c:a", "pcm_s24le"]}[fmt]
-    refs, done, before, after = _file_refs(), {}, 0, 0
+    codec = ["-vn"] + {"ogg": ["-c:a", "libvorbis", "-q:a", str(quality)], "flac": ["-c:a", "flac"],
+                       "wav": ["-c:a", "pcm_s24le"]}[fmt]       # -vn: wavs with cover art carry a video stream
+    refs, done, before, after, used = _file_refs(), {}, 0, 0, set()
     srcs = bitwig("eval", [fr + ".:local_path" for fr in refs], 0)
     writes = []
     for fr, src in zip(refs, srcs):
         if not isinstance(src, str) or not os.path.isfile(src):
             continue
-        if os.path.dirname(os.path.abspath(src)) == os.path.abspath(dest):
+        if os.path.dirname(os.path.abspath(src)) == os.path.abspath(dest) and src.lower().endswith("." + fmt):
             done.setdefault(src, src)                                        # already collected: just fix the saved path
         if src not in done:
-            out = os.path.join(dest, os.path.splitext(os.path.basename(src))[0] + "." + fmt)
+            stem = os.path.splitext(os.path.basename(src))[0]
+            out = os.path.join(dest, stem + "." + fmt)
+            n = 1
+            while out in used:                                               # same name from two packs: keep both
+                n += 1; out = os.path.join(dest, f"{stem}_{n}.{fmt}")
+            used.add(out)
             subprocess.run([px.ffmpeg(), "-v", "error", "-y", "-i", src, *codec, out], check=True)
             done[src] = out; before += os.path.getsize(src); after += os.path.getsize(out)
         out = done[src]
@@ -1182,8 +1367,8 @@ def collect_samples(dest=None, fmt="ogg", quality=6):
                    fr + f".:path_in_project({json.dumps(rel)})",                      # portable: relative to the project
                    fr + f".:local_path({json.dumps(out)})", fr + f".:name({json.dumps(os.path.basename(out))})",
                    fr + f".:file_length({os.path.getsize(out)})"]
-    for i in range(0, len(writes), 200):
-        E(*writes[i:i + 200])
+    for i in range(0, len(writes), 50):         # every rewritten file_reference makes the engine reload that sample:
+        E(*writes[i:i + 50]); time.sleep(0.4)   # 1000 at once killed the engine (access violation) - small batches
     projects("save")
     path = E("master.@mTarget.@v33.:get_document().:location")[0]
     path = path if path.endswith(".bwproject") else path + ".bwproject"
@@ -1191,9 +1376,14 @@ def collect_samples(dest=None, fmt="ogg", quality=6):
     projects("close", name=name)
     projects("open", path=path)
     live = bitwig("eval", [fr + ".:local_path" for fr in _file_refs()], 0)    # what the reopened project really uses
+    outside = sorted({f for f in live if isinstance(f, str) and not os.path.abspath(f).startswith(os.path.abspath(dest))})
+    if not outside:                    # converted-in-place originals (save-as copies) are no longer referenced: drop them
+        live_set = {os.path.abspath(f) for f in live if isinstance(f, str)}
+        for src, out in done.items():
+            if src != out and os.path.dirname(os.path.abspath(src)) == os.path.abspath(dest) and os.path.abspath(src) not in live_set:
+                os.remove(src)
     return {"collected": len(done), "references": len(refs), "dest": dest, "MB_before": round(before / 1e6, 1),
-            "MB_after": round(after / 1e6, 1),
-            "still_outside": sorted({f for f in live if isinstance(f, str) and not os.path.abspath(f).startswith(os.path.abspath(dest))})}
+            "MB_after": round(after / 1e6, 1), "still_outside": outside}
 
 
 
@@ -1202,7 +1392,212 @@ def _version():
         from importlib.metadata import version
         return version("bitwig-mcp")
     except Exception:
-        return "1.2.0"
+        return "1.3.0"
+
+
+def sampler(track, file=None, device=None, mode=None, params=None):
+    """Sampler device: load a sample, switch its engine (sample_player_atom.playback_mode), set params by name/id."""
+    T = _track_expr(track)
+    E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
+    D = f"{_model(track)}.:device_chain.:devices"
+    names = lambda: E(*[f"{D}[{i}].:device_name" for i in range(E(D + '.size()')[0])]) if E(D + '.size()')[0] else []
+    if file and not os.path.isfile(file):
+        hits = find_files(file, ["wav", "ogg", "flac", "aif", "aiff", "mp3"], 1)
+        if not hits:
+            raise ValueError(f"no sample found for {file!r}")
+        file = hits[0]
+    if device is None:
+        device = next((i for i, n in enumerate(names()) if n == "Sampler"), None)
+    if device is None:
+        if not file:
+            raise ValueError(f"{track!r} has no Sampler: give file")
+        n0 = len(names())
+        E(f"{T}.endOfDeviceChainInsertionPoint().insertFile({json.dumps(file)})")
+        for _ in range(50):
+            if len(names()) > n0:
+                break
+            time.sleep(0.2)
+        device = len(names()) - 1
+    elif file:                                   # replace the sample: drop that Sampler, add a fresh one at the end
+        delete_device(track, device)
+        n0 = len(names())
+        E(f"{T}.endOfDeviceChainInsertionPoint().insertFile({json.dumps(file)})")
+        for _ in range(50):
+            if len(names()) > n0:
+                break
+            time.sleep(0.2)
+        device = len(names()) - 1
+    P = f"{D}[{device}].:device_contents.:child_components[0]"
+    if E(P + ".!M_().!toString()")[0] != "float_common_atoms.sample_player_atom":
+        raise ValueError(f"device {device} on {track!r} is not a Sampler")
+    if mode:
+        E(P + f".:playback_mode({json.dumps(mode.upper())})")
+    done = {}
+    if params:
+        plist = plugin_params(track, device)["params"]
+        for k, v in params.items():
+            hit = next((p for p in plist if k in (p["name"], p["id"])), None) or \
+                next((p for p in plist if k.lower() in p["name"].lower()), None)
+            if not hit:
+                raise ValueError(f"Sampler has no parameter {k!r}")
+            atom = _param_atom(track, device, hit["id"])
+            E(atom + f".:value({json.dumps(v)})")
+            done[hit["name"]] = E(atom + ".:value")[0]
+    return {"track": track, "device": device, "file": file, "mode": E(P + ".:playback_mode")[0], "set": done}
+
+
+def delete_device(track, device):
+    E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
+    d = _dev(track, device)
+    D = d.rsplit("[", 1)[0]
+    name = E(f"{d}.:device_name")[0]
+    r = E("tx(" + json.dumps([f"{d}.:delete()"]) + ")")[0]
+    if isinstance(r, dict) and "error" in r:
+        raise RuntimeError(r["error"])
+    time.sleep(0.5)
+    n = E(D + ".size()")[0]
+    return {"deleted": name, "devices": E(*[f"{D}[{i}].:device_name" for i in range(n)]) if n else []}
+
+
+def plugin_health(reload=False, wait=20):
+    """Find plugin devices whose host crashed / failed to load (Bitwig's 'Plug-ins crashed' banner) on every track;
+    reload=True calls each one's reload_plugin (= 'Reload crashed plugins') and waits until they report LOADED."""
+    E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
+    def scan():
+        bad = []
+        tn = _track_names()
+        for t in tn + ([] if "master" in [x.lower() for x in tn] else ["master"]):
+            D = f"{_model(t)}.:device_chain.:devices"
+            n = E(D + ".size()")[0]
+            if not isinstance(n, int) or not n:
+                continue
+            st = E(*[f"{D}[{i}].:device_contents.:plugin_device_state" for i in range(n)])
+            for i, v in enumerate(st):
+                if isinstance(v, str) and v not in ("LOADED", "SUSPENDED", "NOT_LOADED_YET"):
+                    name, err = E(f"{D}[{i}].:device_name", f"{D}[{i}].:device_contents.:error_message")
+                    bad.append({"track": t, "device": i, "name": name, "state": v, "error": err})
+        return bad
+    bad = scan()
+    if not reload or not bad:
+        return {"crashed": bad}
+    for b in bad:
+        E(f"{_model(b['track'])}.:device_chain.:devices[{b['device']}].:device_contents.:reload_plugin()")
+    left = bad
+    for _ in range(int(wait)):
+        time.sleep(1)
+        left = scan()
+        if not left:
+            break
+    return {"reloaded": [f"{b['track']} / {b['name']}" for b in bad], "still_crashed": left}
+
+
+def delete_tracks(tracks):
+    done = []
+    for t in tracks:
+        before = _track_names()
+        if t not in before:
+            raise ValueError(f"no track named {t!r} (deleted so far: {done})")
+        r = bitwig("eval", [f"{_track_expr(t)}.deleteObject()"], 0)[0]
+        if isinstance(r, dict) and "error" in r:
+            raise RuntimeError(r["error"])
+        for _ in range(50):                      # wait for the bank to settle before the next name lookup
+            time.sleep(0.1)
+            after = _track_names()
+            if t not in after:
+                break
+        else:
+            raise RuntimeError(f"{t!r} still listed after delete")
+        lost = [x for x in before if x not in after and x != t]
+        done.append(t)
+        if lost:
+            raise RuntimeError(f"deleting {t!r} also removed {lost}")
+    return {"deleted": done, "tracks": _track_names()}
+
+
+def note_receiver(track, source, device=None):
+    E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
+    if device is None:
+        device = insert_plugin(track, "Note Receiver")["device_index"]
+    R = f"{_dev(track, device)}.:device_contents.:child_components[0]"
+    kind = str(E(R + ".!M_().!toString()")[0])
+    if "note_sidechain_routing" not in kind and "audio_sidechain_routing" not in kind:
+        raise ValueError(f"device {device} on {track!r} is not a Note/Audio Receiver")
+    port = "post_fx_note_source" if "note_" in kind else "pre_fader_source"
+    src = json.dumps({"$": f"{_model(source)}.:{port}"})
+    r = E("tx(" + json.dumps([f"{R}.:source.!TUp({src})"]) + ")")[0]   # TUp = the source chooser's setter
+    if isinstance(r, dict) and "error" in r:
+        raise RuntimeError(r["error"])
+    time.sleep(0.3)
+    return {"track": track, "device": device, "source": source, "connected": E(R + ".:has_source")[0]}
+
+
+def grid(track, device=0, action="list", src=None, dst=None, module=None, param=None, value=None):
+    """Read and edit a Grid patch through the model: modules live in the device's module_grid.auxiliary_devices,
+    ports are atoms in each module's device_contents (inputs: audio_destination_atom with .source = an output atom)."""
+    E = lambda *x: wait_writes(bitwig("eval", list(x), 0))
+    C = f"{_dev(track, device)}.:device_contents"
+    n = E(C + ".:child_components.size()")[0]
+    kinds = bitwig("eval", [f"{C}.:child_components[{i}].!M_().!toString()" for i in range(n if isinstance(n, int) else 0)], 0)
+    gi = next((i for i, k in enumerate(kinds) if str(k).endswith("module_grid")), None)
+    if gi is None:
+        raise ValueError(f"device {device} on {track!r} is not a Grid device")
+    G = f"{C}.:child_components[{gi}].:auxiliary_devices"
+    nm = E(G + ".size()")[0]
+    mods = []
+    for m in range(nm):
+        MC = f"{G}[{m}].:device_contents.:child_components"
+        k = E(MC + ".size()")[0]
+        info = bitwig("eval", [x for j in range(k) for x in (f"{MC}[{j}].!M_().!toString()", f"{MC}[{j}].:name")], 0)
+        name, x, y = E(f"{G}[{m}].:device_name", f"{G}[{m}].:grid_x", f"{G}[{m}].:grid_y")
+        mods.append({"i": m, "name": name, "x": x, "y": y, "path": f"{G}[{m}]",
+                     "atoms": [(j, str(info[2 * j]).rsplit(".", 1)[-1], info[2 * j + 1]) for j in range(k) if isinstance(info[2 * j + 1], str)]})
+
+    def find_mod(q):
+        q = q.strip()
+        if q.startswith("#"):
+            return mods[int(q[1:])]
+        hit = [m for m in mods if m["name"].lower() == q.lower()] or [m for m in mods if q.lower() in m["name"].lower()]
+        if not hit:
+            raise ValueError(f"no module {q!r}; modules: {[m['name'] for m in mods]}")
+        return hit[0]
+
+    def port(spec, kind):
+        mname, _, pname = spec.partition(":")
+        m = find_mod(mname)
+        cands = [(j, nm_) for j, t, nm_ in m["atoms"] if t == kind]
+        hit = [c for c in cands if c[1].lower() == pname.strip().lower()] if pname else cands[:1]
+        if not hit:
+            raise ValueError(f"{m['name']} has no {kind.split('_')[1]} port {pname!r}: {[c[1] for c in cands]}")
+        return f"{m['path']}.:device_contents.:child_components[{hit[0][0]}]", m["name"], hit[0][1]
+
+    if action == "connect":
+        sp, sm, sn = port(src, "audio_source_atom")
+        dp, dm, dn = port(dst, "audio_destination_atom")
+        r = E(dp + f".:source({json.dumps({'$': sp})})")[0]
+        if isinstance(r, dict) and "error" in r:
+            raise RuntimeError(r["error"])
+        return {"connected": f"{sm}:{sn} -> {dm}:{dn}"}
+    if action == "set":
+        m = find_mod(module)
+        hit = [j for j, t, nm_ in m["atoms"] if nm_.lower() == str(param).lower() and t.endswith("value_atom")]
+        if not hit:
+            raise ValueError(f"{m['name']} has no parameter {param!r}: {[nm_ for j, t, nm_ in m['atoms'] if t.endswith('value_atom')]}")
+        a = f"{m['path']}.:device_contents.:child_components[{hit[0]}]"
+        E(a + f".:value({json.dumps(value)})")
+        return {"module": m["name"], "param": param, "value": E(a + ".:value")[0]}
+    out = []
+    for m in mods:
+        P = f"{m['path']}.:device_contents.:child_components"
+        vals = bitwig("eval", [f"{P}[{j}].:value" for j, t, _ in m["atoms"] if t.endswith("value_atom")], 0)
+        srcs = bitwig("eval", [f"{P}[{j}].:source.:name" for j, t, _ in m["atoms"] if t == "audio_destination_atom"], 0)
+        owners = bitwig("eval", [f"{P}[{j}].:source.!getParent().!toString()" for j, t, _ in m["atoms"] if t == "audio_destination_atom"], 0)
+        knobs = [nm_ for j, t, nm_ in m["atoms"] if t.endswith("value_atom")]
+        ins = [nm_ for j, t, nm_ in m["atoms"] if t == "audio_destination_atom"]
+        out.append({"#": m["i"], "module": m["name"], "x": m["x"], "y": m["y"],
+                     "params": {k: v for k, v in zip(knobs, vals) if not isinstance(v, dict)},
+                     "inputs": {k: (v if isinstance(v, str) else None) for k, v in zip(ins, srcs)},
+                     "outputs": [nm_ for j, t, nm_ in m["atoms"] if t == "audio_source_atom"]})
+    return out
 
 
 def main():

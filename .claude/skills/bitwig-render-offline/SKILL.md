@@ -34,5 +34,16 @@ request, and only the range/stems asked for (8 bars, one stem, `prefader=true` f
 - Groups render through their internal master track (`render` detects `track_group` automatically).
 - `prefader=true` taps `pre_fader_source` (before the fader, after devices).
 - "Only one rendering task can be started at a time" = the previous job hasn't released yet: wait a few seconds, retry.
+- A render started while the engine reloads a plugin (state swap / preset load: log "Asking engine to load plug-in
+  preset" then "Starting rendering" with no "doStartAfterRealtime") hangs forever, and every later render says
+  "Only one rendering task". render now waits for `document.:is_engine_ready` and not `:is_engine_loading_plugins`.
+  If it happens anyway: cancel, engine restart and deleting the plugin do NOT clear it - save, close, reopen the
+  same project (`bitwig_projects` save/close/open; not a clone).
 - A sink opens its file only on the first audio chunk and raw names are unique per run (no locked leftovers).
 - Live alternative to rendering: play + read the `meters` root (rms/peak per track in tracks-bank order).
+
+## Pitch checks (from the botanica song)
+- Single note: song.py `tune_sampler` / `pitch(seg, sr)` on a held test note rendered after the song end (clear it after).
+- Per note in a section: f0 between each note's start and the next onset vs the written key (ignore octave, > 40 cents = off).
+- Per chord: top pitch classes of each 8-beat window must be in that chord's scale. Distorted/inharmonic sounds read badly
+  on chroma - confirm with a single-note test before "fixing" them.

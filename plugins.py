@@ -1,3 +1,4 @@
+import json
 """Plugin presets for Bitwig: convert Serum 2 .SerumPreset files to VST3 .vstpreset state Bitwig can load.
 
 A .SerumPreset is an XferJson container (JSON header + [u32 size, u32 2, zstd(CBOR)]). Serum 2's VST3
@@ -183,3 +184,94 @@ def pick_plugin(name, fmt=None):
     rank = {"clap": 0, "vst3": 1, "au": 2, "vst2": 3}
     hits.sort(key=lambda p: (rank.get(p["format"], 9), -(p.get("bits") or 64)))
     return hits
+
+
+def ozone_state(template):
+    """iZotope Ozone 12 VST3 state (Bitwig plugin-states/<id>.vstpreset) -> (dict, raw bytes). Component chunk =
+    u32 magic 0x00688ADE, u32 4, u32 size of what follows (4 + zlib), u32 json size, zlib(JSON {"Type", "Value"} tree).
+    A wrong size field makes Bitwig drop the preset silently (no device appears)."""
+    import zlib
+    b = open(template, "rb").read()
+    if b[:4] != b"VST3" or struct.unpack("<I", b[48:52])[0] != 0x00688ADE:
+        raise ValueError(f"not an Ozone state: {template}")
+    return json.loads(zlib.decompress(b[64:60 + struct.unpack("<I", b[56:60])[0]])), b
+
+
+def ozone_vstpreset(template, preset_xml, dst, params=None, chain=None):
+    """Ozone 12 preset (.xml from Ozone's Presets folder: modules with Enabled="1", <Param ElementID ParamID Value>,
+    ElementChain ExtraBytes = module order) -> a .vstpreset made from a real saved state (`template`), loadable with
+    bitwig_load_preset - no GUI. params = {("Maximizer", "Threshold"): -6.0, ...} overrides after the preset.
+    Values are in display units (dB, Hz, %), like the preset's. chain = module names in order (overrides the preset's:
+    'Equalizer', 'Dynamics', 'Stereo Imager', 'Exciter', 'Low End Focus', 'Stabilizer', 'Maximizer', ...)."""
+    import xml.etree.ElementTree as ET
+    st, _ = ozone_state(template)
+    els = st["DSP State"]["Value"]["DSP Elements"]["Value"]
+    root = ET.parse(preset_xml).getroot()
+    num = lambda v: float(v.replace(",", "."))
+    vals = {}
+    for prm in root.iter("Param"):
+        vals[(prm.get("ElementID"), prm.get("ParamID"))] = prm.get("Value")
+    for prm in root.iter("ExtraBytes"):
+        if prm.get("ElementID") == "ElementChain":
+            els["ElementChain"]["Value"]["Extra Bytes"] = {"Type": "Base64", "Value": prm.get("Data")}
+    if ("Maximizer", "Threshold") in vals:              # older presets: Threshold; Ozone 12 state: Gain = -Threshold
+        vals[("Maximizer", "Gain")] = str(-num(vals.pop(("Maximizer", "Threshold"))))
+    for k, v in (params or {}).items():
+        vals[k] = str(v)
+    if chain:                                   # ElementChain bytes: per module b"\0" + u32 len + name
+        import base64
+        raw = b"".join(b"\0" + struct.pack("<I", len(m)) + m.encode() for m in chain)
+        els["ElementChain"]["Value"]["Extra Bytes"] = {"Type": "Base64", "Value": base64.b64encode(raw).decode()}
+    skipped = []
+    for (el, pid), v in vals.items():
+        node = els.get(el, {}).get("Value", {}).get(pid)
+        if not node:
+            skipped.append(f"{el}/{pid}"); continue
+        node["Value"] = {"Float": num, "UInt": lambda x: int(num(x)), "Bool": lambda x: num(x) != 0}.get(node["Type"], str)(v)
+    encode_state(template, json.dumps(st, indent=4), dst)
+    return {"file": dst, "set": len(vals) - len(skipped), "skipped": skipped}
+
+
+def decode_state(path):
+    """A VST3 state file -> (format, text): 'xml' (JUCE VC2!), 'json' (iZotope zlib JSON) or 'bin' (opaque bytes)."""
+    b = open(path, "rb").read()
+    comp = b[48:struct.unpack("<Q", b[40:48])[0]]
+    if comp[:4] == b"VC2!":
+        return "xml", comp[8:8 + struct.unpack("<I", comp[4:8])[0]].decode("utf-8")
+    if comp[:4] == struct.pack("<I", 0x00688ADE):
+        return "json", json.dumps(ozone_state(path)[0], indent=4)
+    return "bin", comp
+
+
+def encode_state(template, text, dst):
+    """Inverse of decode_state: put edited XML/JSON text into the template's state format; returns dst."""
+    import zlib
+    fmt, _ = decode_state(template)
+    if fmt == "xml":
+        return juce_vstpreset(template, text, dst)
+    if fmt != "json":
+        raise ValueError("opaque state: not editable")
+    b = open(template, "rb").read()
+    raw = text.encode("utf-8"); z = zlib.compress(raw)
+    comp = struct.pack("<IIII", 0x00688ADE, 4, len(z) + 4, len(raw)) + z
+    with open(dst, "wb") as f:
+        f.write(b[:40] + struct.pack("<Q", 48 + len(comp)) + comp + b"List" + struct.pack("<I", 2)
+                + b"Comp" + struct.pack("<QQ", 48, len(comp)) + b"Cont" + struct.pack("<QQ", 48 + len(comp), 0))
+    return dst
+
+
+def juce_vstpreset(template, xml, dst):
+    """Write a .vstpreset for a JUCE plugin by copying a real saved state (`template`, e.g. Bitwig's
+    plugin-states/<id>.vstpreset) and swapping its XML. JUCE state = b'VC2!' + u32 len + xml + private-data tail;
+    a bare XML state crashes the plugin host."""
+    b = open(template, "rb").read()
+    if b[:4] != b"VST3" or b[48:52] != b"VC2!":
+        raise ValueError(f"not a JUCE VST3 state: {template}")
+    lst = struct.unpack("<Q", b[40:48])[0]
+    comp = b[48:lst]; n = struct.unpack("<I", comp[4:8])[0]
+    xml = xml.encode("utf-8") if isinstance(xml, str) else xml
+    new = b"VC2!" + struct.pack("<I", len(xml)) + xml + comp[8 + n:]
+    with open(dst, "wb") as f:
+        f.write(b[:40] + struct.pack("<Q", 48 + len(new)) + new + b"List" + struct.pack("<I", 2)
+                + b"Comp" + struct.pack("<QQ", 48, len(new)) + b"Cont" + struct.pack("<QQ", 48 + len(new), 0))
+    return dst

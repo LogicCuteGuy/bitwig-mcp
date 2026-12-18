@@ -61,7 +61,7 @@ Claude / MCP client ──stdio──> server.py ──TCP 127.0.0.1:8417──>
    ```sh
    claude mcp add bitwig --scope user -- uvx --from git+https://github.com/LogicCuteGuy/bitwig-mcp bitwig-mcp
    ```
-   Pin a version with `git+https://github.com/LogicCuteGuy/bitwig-mcp@v1.1.0`; add live capture with
+   Pin a version with `git+https://github.com/LogicCuteGuy/bitwig-mcp@v1.3.0`; add live capture with
    `uvx --from "bitwig-mcp[capture] @ git+https://github.com/LogicCuteGuy/bitwig-mcp" bitwig-mcp`.
 4. Restart Claude Code and ask: *"Use bitwig_snapshot and tell me what's in my project."*
 
@@ -178,6 +178,11 @@ Caches in `BITWIG_MCP_DATA`: `file-index.json` (library index), `presets/` (conv
 | `bitwig_load_preset` | Serum 2 `.SerumPreset` (converted to plugin state), `.vstpreset`, `.bwpreset` |
 | `bitwig_insert_plugin` | by name: Bitwig **stock** device first, then **CLAP**, **VST3**, **VST2** (64-bit, then 32-bit); AU listed on macOS |
 | `bitwig_plugin_params` | read/set every parameter of any plugin or stock device by name |
+| `bitwig_plugin_state` | read / edit / write back a plugin's **complete state** (JUCE XML, iZotope JSON) and swap it in place, unseen - what host parameters can't reach (Ozone's module chain, Auto-Tune scale) |
+| `bitwig_plugin_health` | find crashed plugins and reload them |
+| `bitwig_note_receiver` | route a track's notes or audio into a device (Note / Audio Receiver: vocoder modulator, MIDI-targeted Auto-Tune) |
+| `bitwig_grid` · `bitwig_sampler` | list / wire / tweak Grid modules; Sampler as a granular / sampling instrument (load a sample, playback engine, params) |
+| `bitwig_delete_device` · `bitwig_delete_track` | remove a device (also inside nested slots) or a track |
 | `bitwig_mix` | volume, pan, mute, solo, sends, **output routing** (tracks and groups) |
 | `bitwig_group` | create a group, move tracks into a group, dissolve a group |
 | `bitwig_automation` | arranger automation with curves or steps on device params, volume, pan, sends |
@@ -195,6 +200,8 @@ Bitwig internals and what (not) to do: [docs/internals.md](docs/internals.md) ·
 [`demo/`](demo/README.md) - a full future bounce track (128 bars) made entirely through this MCP: Serum 2 patches,
 grouped sidechain routing, curved automation, reverb blooms, rendered and mixed by measurement. All samples are collected
 as OGG (2.6 MB) and linked relative to the project. Needs the plugins listed in its README.
+A second demo, [Botanica Colour Speed House](demo/README.md) (150 BPM botanica / colour bass / speed house with a vocal),
+adds sampling and granular layers, MIDI-driven Auto-Tune Pro, a vocoder, and an Ozone 12 master - 100 OGG samples (8.7 MB).
 
 ---
 

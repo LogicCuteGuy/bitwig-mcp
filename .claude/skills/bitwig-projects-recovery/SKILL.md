@@ -35,3 +35,17 @@ Walks every audio clip and Sampler (`_file_refs`, batched), converts each file w
 Moving a project = `bitwig_projects(action="save", path=<new dir>\<name>.bwproject)` (only when the user asks) + collect;
 delete the copy's `auto-backups` (32 MB here) and git-ignore it. Leave the original project unless the user says to remove it.
 Slow parts: one model call per item - batch reads/writes (`bitwig("eval", [many exprs])`).
+Lessons from a 1009-reference song (100 unique files):
+- ffmpeg gets `-vn`: library wavs with embedded cover art have a video stream and `.ogg` then picks theora ("Encoder not found").
+- Right after save-as, `:location` is stale for a moment: `projects(save, path)` now waits until it is the new path. Collecting
+  against the stale one wrote OGGs into the *original* project's `samples/` (deleted again; only files made by that run).
+- Save-as copies the samples into `<new>/samples` as wav; collect now converts those too (not just files outside) and deletes
+  the superseded wavs once the reopened project has no reference outside `dest`. Same name from two packs gets `_2`.
+- Rewriting ~1000 file_references in 200-line batches killed the engine (access violation, Bitwig exits; the half-done state is
+  saved, so just rerun - it resumes). Batches are 50 lines + 0.4 s now.
+- Prove it before shipping: move the leftovers away, reopen, `_file_refs` -> 0 missing / 0 outside; then open a *copy in another
+  folder* and check every `local_path` is inside the copy (relative links). Render 8 beats of Master: lossy samples shift LUFS ~+0.4.
+- Two open documents with the same project name (a failed close / double open) confuse `projects list|close` (names only). Tell them
+  apart with `WFD.@vKa[i].:document.:has_active_engine` / `.:is_modified`; never save the stale one (it overwrites the good file).
+- The .bwproject also stores absolute paths of the machine that made it (old project folder, library packs); it loads from relative
+  links elsewhere, but tell the user that the binary contains them.
